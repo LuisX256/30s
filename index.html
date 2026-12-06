@@ -22,33 +22,43 @@
 </style>
 </head>
 <body>
-<canvas id="lienzo" width="4096" height="4096"></canvas>
+<canvas id="lienzo"></canvas>
 
 <script>
-  const RES = 4096;
-  const ITER = 10;
-  const PASOS = 64;
+  // ── Configuración ──────────────────────────────────────────
+  const RES_INICIAL = 32;     // resolución de arranque
+  const RES_FINAL   = 4096;    // resolución máxima a la que llegar
+  const DURACION_MS = 1000;   // cuánto tarda en pasar de 64 a 512
+  const PASO_MS     = 0;     // cadencia de dibujo (~60 fps)
+
+  // ── Estado ─────────────────────────────────────────────────
+  let resActual = RES_INICIAL;
+  let t = 0;
+  const inicio = performance.now();
 
   const canvas = document.getElementById('lienzo');
-  canvas.width = RES;
-  canvas.height = RES;
+  canvas.width = resActual;
+  canvas.height = resActual;
 
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
   if (!gl) throw new Error('WebGL no disponible');
 
+  // ── Shaders ────────────────────────────────────────────────
   const VS = `
     attribute vec2 p;
     void main(){ gl_Position = vec4(p, 0.0, 1.0); }
   `;
 
+  // Nota: ITER y PASOS van fijos (constantes de compilación).
+  // Solo cambia la resolución en tiempo de ejecución.
   const FS = `
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
     #else
     precision mediump float;
     #endif
-    #define ITER ${ITER}
-    #define PASOS ${PASOS}
+    #define ITER 8
+    #define PASOS 64
     #define POTENCIA 8.0
     uniform vec2 res;
     uniform float t;
@@ -125,17 +135,37 @@
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
-  gl.uniform2f(gl.getUniformLocation(prog, 'res'), RES, RES);
-  const uT = gl.getUniformLocation(prog, 't');
-  gl.viewport(0, 0, RES, RES);
+  const uRes = gl.getUniformLocation(prog, 'res');
+  const uT   = gl.getUniformLocation(prog, 't');
 
-  let t = 0;
+  // ── Bucle ──────────────────────────────────────────────────
   const dibujar = () => {
+    // Progreso 0→1 según el tiempo transcurrido
+    const progreso = Math.min((performance.now() - inicio) / DURACION_MS, 1);
+
+    // Interpolación lineal de resolución (redondeada)
+    const nuevaRes = Math.round(
+      RES_INICIAL + (RES_FINAL - RES_INICIAL) * progreso
+    );
+
+    // Si cambió la resolución, reajustar canvas y viewport
+    if (nuevaRes !== resActual) {
+      resActual = nuevaRes;
+      canvas.width = resActual;
+      canvas.height = resActual;
+      gl.viewport(0, 0, resActual, resActual);
+      gl.uniform2f(uRes, resActual, resActual);
+    }
+
     gl.uniform1f(uT, (t += 0.02));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    requestAnimationFrame(dibujar);
+
+    setTimeout(dibujar, PASO_MS);
   };
-  requestAnimationFrame(dibujar);
+
+  gl.viewport(0, 0, resActual, resActual);
+  gl.uniform2f(uRes, resActual, resActual);
+  dibujar();
 </script>
 </body>
 </html>
