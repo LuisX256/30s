@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Mandelbulb</title>
+<title>Mandelbulb RGB</title>
 <style>
   html, body {
     margin: 0;
     height: 100%;
     background: #000;
+    overflow: hidden;
+  }
+  body {
     display: grid;
     place-items: center;
-    overflow: hidden;
+    position: relative;
   }
   canvas {
     width: min(90vmin, 1px);
@@ -19,22 +22,59 @@
     display: block;
     background: #000;
   }
+  #contador {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: #fff;
+    font: 700 18vmin/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 24px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+    user-select: none;
+  }
+  #contador.fin {
+    font-size: 10vmin;
+    letter-spacing: -0.02em;
+  }
 </style>
 </head>
 <body>
 <canvas id="lienzo"></canvas>
+<div id="contador">30</div>
 
 <script>
   // ── Configuración (ajusta aquí el estrés) ──────────────────
   const RES_INICIAL = 4096;
   const RES_FINAL   = 8192;
-  const DURACION_MS = 2000;
+  const DURACION_MS = 5000;
   const ITER        = 14;
   const PASOS       = 128;
   const CAPAS       = 3;
   const PASO_MS     = 16;
+  const SEGUNDOS = 30;
 
-  // ── Estado ─────────────────────────────────────────────────
+  // ── Contador ───────────────────────────────────────────────
+  const contadorEl = document.getElementById('contador');
+  const inicioCuenta = performance.now();
+
+  const actualizarContador = () => {
+    const transcurrido = (performance.now() - inicioCuenta) / 1000;
+    const restante = Math.max(0, SEGUNDOS - transcurrido);
+    if (restante > 0) {
+      contadorEl.textContent = Math.ceil(restante);
+    } else {
+      contadorEl.textContent = 'ganaste';
+      contadorEl.classList.add('fin');
+      return; // detiene el temporizador
+    }
+    requestAnimationFrame(actualizarContador);
+  };
+  actualizarContador();
+
+  // ── Estado WebGL ───────────────────────────────────────────
   let resActual = RES_INICIAL;
   let t = 0;
   const inicio = performance.now();
@@ -80,7 +120,6 @@
       return 0.5 * log(max(r, 1e-6)) * r / dr;
     }
 
-    // Paleta RGB cíclica (rojo → verde → azul → rojo)
     vec3 cicloRGB(float x) {
       return 0.5 + 0.5 * cos(6.28318 * (x + vec3(0.0, 0.3333, 0.6667)));
     }
@@ -103,7 +142,6 @@
         k += 1.0;
       }
 
-      // Fondo teñido con el mismo ciclo (más tenue)
       vec3 col = mix(
         cicloRGB(t * 0.15) * 0.04,
         cicloRGB(t * 0.15 + 0.1) * 0.10,
@@ -119,7 +157,7 @@
           de(p + e.yyx) - de(p - e.yyx)));
         float luz = clamp(dot(n, normalize(vec3(0.6, 0.8, 0.4))), 0.0, 1.0);
         float oclusion = 1.0 - k / float(PASOS);
-        vec3 base = cicloRGB(t * 0.15);  // el fractal cicla en RGB
+        vec3 base = cicloRGB(t * 0.15);
         col = base * (0.15 + 0.85 * luz) * (0.3 + 0.7 * oclusion);
       }
       gl_FragColor = vec4(col, 1.0);
@@ -156,7 +194,6 @@
 
   // ── Bucle ──────────────────────────────────────────────────
   const dibujar = () => {
-    // Rampa de resolución (crece con el tiempo)
     const progreso = Math.min((performance.now() - inicio) / DURACION_MS, 1);
     const nuevaRes = Math.round(RES_INICIAL + (RES_FINAL - RES_INICIAL) * progreso);
 
@@ -170,9 +207,6 @@
 
     t += 0.02;
 
-    // Varias pasadas del mismo shader = carga de draw calls.
-    // Cada capa usa un t ligeramente distinto para que el driver
-    // no pueda detectar draws idénticos y saltárselos.
     for (let i = 0; i < CAPAS; i++) {
       gl.uniform1f(uT, t + i * 0.001);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
