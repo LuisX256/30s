@@ -25,11 +25,14 @@
 <canvas id="lienzo"></canvas>
 
 <script>
-  // ── Configuración ──────────────────────────────────────────
-  const RES_INICIAL = 32;     // resolución de arranque
-  const RES_FINAL   = 4096;    // resolución máxima a la que llegar
-  const DURACION_MS = 1000;   // cuánto tarda en pasar de 64 a 512
-  const PASO_MS     = 0;     // cadencia de dibujo (~60 fps)
+  // ── Configuración (ajusta aquí el estrés) ──────────────────
+  const RES_INICIAL = 128;
+  const RES_FINAL   = 2048;
+  const DURACION_MS = 2000;
+  const ITER        = 14;
+  const PASOS       = 128;
+  const CAPAS       = 3;
+  const PASO_MS     = 16;
 
   // ── Estado ─────────────────────────────────────────────────
   let resActual = RES_INICIAL;
@@ -49,16 +52,14 @@
     void main(){ gl_Position = vec4(p, 0.0, 1.0); }
   `;
 
-  // Nota: ITER y PASOS van fijos (constantes de compilación).
-  // Solo cambia la resolución en tiempo de ejecución.
   const FS = `
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
     #else
     precision mediump float;
     #endif
-    #define ITER 8
-    #define PASOS 64
+    #define ITER ${ITER}
+    #define PASOS ${PASOS}
     #define POTENCIA 8.0
     uniform vec2 res;
     uniform float t;
@@ -79,6 +80,11 @@
       return 0.5 * log(max(r, 1e-6)) * r / dr;
     }
 
+    // Paleta RGB cíclica (rojo → verde → azul → rojo)
+    vec3 cicloRGB(float x) {
+      return 0.5 + 0.5 * cos(6.28318 * (x + vec3(0.0, 0.3333, 0.6667)));
+    }
+
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5 * res) / res.y;
       vec3 ro = 2.4 * vec3(cos(t), 0.35 * sin(t * 0.7), sin(t));
@@ -97,7 +103,13 @@
         k += 1.0;
       }
 
-      vec3 col = mix(vec3(0.02, 0.05, 0.07), vec3(0.05, 0.12, 0.15), gl_FragCoord.y / res.y);
+      // Fondo teñido con el mismo ciclo (más tenue)
+      vec3 col = mix(
+        cicloRGB(t * 0.15) * 0.04,
+        cicloRGB(t * 0.15 + 0.1) * 0.10,
+        gl_FragCoord.y / res.y
+      );
+
       if (tt < 6.0) {
         vec3 p = ro + rd * tt;
         vec2 e = vec2(0.001, 0.0);
@@ -107,7 +119,8 @@
           de(p + e.yyx) - de(p - e.yyx)));
         float luz = clamp(dot(n, normalize(vec3(0.6, 0.8, 0.4))), 0.0, 1.0);
         float oclusion = 1.0 - k / float(PASOS);
-        col = vec3(0.15, 0.7, 0.75) * (0.15 + 0.85 * luz) * (0.3 + 0.7 * oclusion);
+        vec3 base = cicloRGB(t * 0.15);  // el fractal cicla en RGB
+        col = base * (0.15 + 0.85 * luz) * (0.3 + 0.7 * oclusion);
       }
       gl_FragColor = vec4(col, 1.0);
     }
@@ -138,17 +151,15 @@
   const uRes = gl.getUniformLocation(prog, 'res');
   const uT   = gl.getUniformLocation(prog, 't');
 
+  gl.viewport(0, 0, resActual, resActual);
+  gl.uniform2f(uRes, resActual, resActual);
+
   // ── Bucle ──────────────────────────────────────────────────
   const dibujar = () => {
-    // Progreso 0→1 según el tiempo transcurrido
+    // Rampa de resolución (crece con el tiempo)
     const progreso = Math.min((performance.now() - inicio) / DURACION_MS, 1);
+    const nuevaRes = Math.round(RES_INICIAL + (RES_FINAL - RES_INICIAL) * progreso);
 
-    // Interpolación lineal de resolución (redondeada)
-    const nuevaRes = Math.round(
-      RES_INICIAL + (RES_FINAL - RES_INICIAL) * progreso
-    );
-
-    // Si cambió la resolución, reajustar canvas y viewport
     if (nuevaRes !== resActual) {
       resActual = nuevaRes;
       canvas.width = resActual;
@@ -157,14 +168,19 @@
       gl.uniform2f(uRes, resActual, resActual);
     }
 
-    gl.uniform1f(uT, (t += 0.02));
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    t += 0.02;
+
+    // Varias pasadas del mismo shader = carga de draw calls.
+    // Cada capa usa un t ligeramente distinto para que el driver
+    // no pueda detectar draws idénticos y saltárselos.
+    for (let i = 0; i < CAPAS; i++) {
+      gl.uniform1f(uT, t + i * 0.001);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
 
     setTimeout(dibujar, PASO_MS);
   };
 
-  gl.viewport(0, 0, resActual, resActual);
-  gl.uniform2f(uRes, resActual, resActual);
   dibujar();
 </script>
 </body>
