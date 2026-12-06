@@ -17,8 +17,8 @@
     position: relative;
   }
   canvas {
-    width: min(90vmin, 512px);
-    height: min(90vmin, 512px);
+    width: min(90vmin, 1px);
+    height: min(90vmin, 1px);
     display: block;
     background: #000;
     visibility: hidden;   /* oculto hasta que arranque WebGL */
@@ -52,7 +52,7 @@
   // ── Configuración (ajusta aquí el estrés) ──────────────────
   const RES_INICIAL = 3072;
   const RES_FINAL   = 8192;
-  const DURACION_MS = 5000;
+  const DURACION_MS = 2000;
   const ITER        = 14;
   const PASOS       = 128;
   const CAPAS       = 3;
