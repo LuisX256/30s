@@ -3,106 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GPU</title>
+<title>Mandelbulb</title>
 <style>
   html, body {
     margin: 0;
-    min-height: 100%;
+    height: 100%;
     background: #000;
-    color: #fff;
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main {
-    max-width: 480px;
-    margin: 0 auto;
-    padding: 32px 16px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 18px;
-  }
-  canvas {
-    width: 100%;
-    max-width: 320px;
-    aspect-ratio: 1;
-    display: block;
-    border-radius: 8px;
-    background: #000;
-  }
-  .barra {
-    width: 100%;
-    max-width: 320px;
-    height: 6px;
-    background: #1a1a1a;
-    border-radius: 3px;
+    display: grid;
+    place-items: center;
     overflow: hidden;
   }
-  .barra > div {
-    height: 100%;
-    width: 0;
-    background: #22c55e;
-    transition: width 0.1s linear;
+  canvas {
+    width: min(90vmin, 512px);
+    height: min(90vmin, 512px);
+    display: block;
+    background: #000;
   }
-  .puntaje {
-    font-size: 3.5rem;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-  }
-  .gpu {
-    color: #777;
-    font-size: 0.8rem;
-    text-align: center;
-    word-break: break-word;
-    min-height: 1em;
-  }
-  button {
-    font: inherit;
-    padding: 10px 24px;
-    border-radius: 8px;
-    border: 1px solid #22c55e;
-    background: transparent;
-    color: #22c55e;
-    cursor: pointer;
-  }
-  button:hover:not(:disabled) { background: rgba(34, 197, 94, 0.1); }
-  button:disabled { opacity: 0.4; cursor: default; }
-  button:focus-visible { outline: 2px solid #22c55e; outline-offset: 2px; }
 </style>
 </head>
 <body>
-<main>
-  <canvas id="lienzo" width="512" height="512"></canvas>
-  <div class="barra"><div id="progreso"></div></div>
-  <div class="puntaje" id="puntaje">—</div>
-  <div class="gpu" id="gpu"></div>
-  <button id="repetir" disabled>Repetir</button>
-</main>
+<canvas id="lienzo" width="4096" height="4096"></canvas>
 
 <script>
-  const REFERENCIA_FPS = 30;
-  const DURACION_MS = 15000;
-  const CALIDAD = { res: 8192, iter: 12, pasos: 64 };
-  const CARGA_MEDIA = 384 * 384 * 8 * 96;
-  const carga = c => c.res * c.res * c.iter * c.pasos;
+  const RES = 4096;
+  const ITER = 10;
+  const PASOS = 64;
 
-  const btn = document.getElementById('repetir');
-  const progreso = document.getElementById('progreso');
-  const puntajeEl = document.getElementById('puntaje');
-  const gpuEl = document.getElementById('gpu');
-  const lienzo = document.getElementById('lienzo');
+  const canvas = document.getElementById('lienzo');
+  canvas.width = RES;
+  canvas.height = RES;
 
-  const VS = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
+  if (!gl) throw new Error('WebGL no disponible');
 
-  const fragmento = (iter, pasos) => `
+  const VS = `
+    attribute vec2 p;
+    void main(){ gl_Position = vec4(p, 0.0, 1.0); }
+  `;
+
+  const FS = `
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
     #else
     precision mediump float;
     #endif
-    #define ITER ${iter}
-    #define PASOS ${pasos}
+    #define ITER ${ITER}
+    #define PASOS ${PASOS}
     #define POTENCIA 8.0
     uniform vec2 res;
     uniform float t;
@@ -157,7 +103,7 @@
     }
   `;
 
-  function compilar(gl, tipo, fuente) {
+  function compilar(tipo, fuente) {
     const s = gl.createShader(tipo);
     gl.shaderSource(s, fuente);
     gl.compileShader(s);
@@ -165,92 +111,31 @@
     return s;
   }
 
-  let contextoPerdido = false;
-  lienzo.addEventListener('webglcontextlost', (e) => { e.preventDefault(); contextoPerdido = true; });
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compilar(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
 
-  function iniciarPrueba() {
-    btn.disabled = true;
-    puntajeEl.textContent = '—';
-    gpuEl.textContent = '';
-    progreso.style.width = '0';
-    contextoPerdido = false;
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
-    const cfg = CALIDAD;
-    const terminar = () => { btn.disabled = false; };
+  gl.uniform2f(gl.getUniformLocation(prog, 'res'), RES, RES);
+  const uT = gl.getUniformLocation(prog, 't');
+  gl.viewport(0, 0, RES, RES);
 
-    lienzo.width = cfg.res;
-    lienzo.height = cfg.res;
-
-    const gl = lienzo.getContext('webgl', { antialias: false, preserveDrawingBuffer: true });
-    if (!gl || gl.isContextLost()) {
-      gpuEl.textContent = 'WebGL no disponible';
-      terminar();
-      return;
-    }
-
-    let nombreGpu = 'GPU no identificada';
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    if (ext) nombreGpu = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-    gpuEl.textContent = nombreGpu;
-
-    try {
-      const prog = gl.createProgram();
-      gl.attachShader(prog, compilar(gl, gl.VERTEX_SHADER, VS));
-      gl.attachShader(prog, compilar(gl, gl.FRAGMENT_SHADER, fragmento(cfg.iter, cfg.pasos)));
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-      gl.useProgram(prog);
-
-      const buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      const loc = gl.getAttribLocation(prog, 'p');
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform2f(gl.getUniformLocation(prog, 'res'), cfg.res, cfg.res);
-      const uT = gl.getUniformLocation(prog, 't');
-      gl.viewport(0, 0, cfg.res, cfg.res);
-
-      const pixel = new Uint8Array(4);
-      let t = 0;
-      const cuadro = () => {
-        gl.uniform1f(uT, (t += 0.03));
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-      };
-
-      for (let i = 0; i < 2; i++) cuadro();
-
-      let cuadros = 0, msTotales = 0;
-      const lote = () => {
-        if (contextoPerdido) {
-          gpuEl.textContent = 'Contexto WebGL perdido';
-          terminar();
-          return;
-        }
-        const inicio = performance.now();
-        do { cuadro(); cuadros++; } while (performance.now() - inicio < 100);
-        msTotales += performance.now() - inicio;
-        progreso.style.width = Math.min(msTotales / DURACION_MS * 100, 100) + '%';
-
-        if (msTotales < DURACION_MS) {
-          setTimeout(lote, 0);
-        } else {
-          const fps = cuadros / (msTotales / 1000);
-          const puntaje = Math.round(fps * carga(cfg) / (REFERENCIA_FPS * CARGA_MEDIA) * 1000);
-          puntajeEl.textContent = puntaje;
-          terminar();
-        }
-      };
-      lote();
-    } catch (err) {
-      gpuEl.textContent = 'Error: ' + err.message;
-      terminar();
-    }
-  }
-
-  btn.addEventListener('click', iniciarPrueba);
-  window.addEventListener('load', () => setTimeout(iniciarPrueba, 100));
+  let t = 0;
+  const dibujar = () => {
+    gl.uniform1f(uT, (t += 0.02));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(dibujar);
+  };
+  requestAnimationFrame(dibujar);
 </script>
 </body>
 </html>
