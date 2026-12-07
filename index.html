@@ -21,7 +21,7 @@
     height: min(90vmin, 512px);
     display: block;
     background: #000;
-    visibility: hidden;   /* oculto hasta que arranque WebGL */
+    visibility: hidden;
   }
   canvas.activo { visibility: visible; }
   #contador {
@@ -36,7 +36,6 @@
     text-shadow: 0 0 24px rgba(0, 0, 0, 0.8);
     pointer-events: none;
     user-select: none;
-    transition: opacity 0.3s ease;
   }
   #contador.fin {
     font-size: 10vmin;
@@ -49,18 +48,16 @@
 <div id="contador">30</div>
 
 <script>
-  // ── Configuración (ajusta aquí el estrés) ──────────────────
-  const RES_INICIAL = 32;
-  const RES_FINAL   = 2048;
-  const DURACION_MS = 30000;
-  const ITER        = 14;
-  const PASOS       = 128;
-  const CAPAS       = 3;
-  const PASO_MS     = 8;
+  // ── Configuración EXTREMA ─────────────────────────────────
+  const RES_FINAL   = 512;
+  const ITER        = 3200;
+  const PASOS       = 256;
+  const CAPAS       = 10;
+  const POTENCIA    = 12.0;
+  const PASO_MS     = 16;
+  const SEGUNDOS    = 30;
 
-  const SEGUNDOS = 30;
-
-  // ── 1. Contador ────────────────────────────────────────────
+  // ── Contador ──────────────────────────────────────────────
   const contadorEl = document.getElementById('contador');
   const inicioCuenta = performance.now();
 
@@ -78,19 +75,18 @@
   };
   actualizarContador();
 
-  // ── 2. WebGL (arranca un tick después del contador) ────────
+  // ── WebGL ─────────────────────────────────────────────────
   const canvas = document.getElementById('lienzo');
 
   function arrancarWebGL() {
-    let resActual = RES_INICIAL;
+    const resActual = RES_FINAL;
     let t = 0;
-    const inicio = performance.now();
 
     canvas.width = resActual;
     canvas.height = resActual;
 
     const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
-    if (!gl) return; // sin WebGL: solo queda el contador
+    if (!gl) return;
 
     const VS = `
       attribute vec2 p;
@@ -105,7 +101,7 @@
       #endif
       #define ITER ${ITER}
       #define PASOS ${PASOS}
-      #define POTENCIA 8.0
+      #define POTENCIA ${POTENCIA.toFixed(1)}
       uniform vec2 res;
       uniform float t;
 
@@ -115,7 +111,7 @@
         float r = 0.0;
         for (int i = 0; i < ITER; i++) {
           r = length(z);
-          if (r > 2.0) break;
+          // sin break: todas las iteraciones se ejecutan siempre
           float theta = acos(clamp(z.z / max(r, 1e-6), -1.0, 1.0)) * POTENCIA;
           float phi = atan(z.y, z.x) * POTENCIA;
           dr = pow(r, POTENCIA - 1.0) * POTENCIA * dr + 1.0;
@@ -197,21 +193,9 @@
     gl.viewport(0, 0, resActual, resActual);
     gl.uniform2f(uRes, resActual, resActual);
 
-    // A partir de aquí ya se puede ver el fractal
     canvas.classList.add('activo');
 
     const dibujar = () => {
-      const progreso = Math.min((performance.now() - inicio) / DURACION_MS, 1);
-      const nuevaRes = Math.round(RES_INICIAL + (RES_FINAL - RES_INICIAL) * progreso);
-
-      if (nuevaRes !== resActual) {
-        resActual = nuevaRes;
-        canvas.width = resActual;
-        canvas.height = resActual;
-        gl.viewport(0, 0, resActual, resActual);
-        gl.uniform2f(uRes, resActual, resActual);
-      }
-
       t += 0.02;
 
       for (let i = 0; i < CAPAS; i++) {
@@ -225,11 +209,8 @@
     dibujar();
   }
 
-  // Espera dos frames: el primero pinta el contador, el segundo
-  // ya lo muestra en pantalla; después arranca WebGL.
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      // Pequeña pausa extra para que el "30" sea legible
       setTimeout(arrancarWebGL, 300);
     });
   });
